@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>cooker</title>
+<meta name="description" content="A browser rebuild of osu!lazer: play osu! and osu!mania beatmaps right in your browser.">
+<meta name="theme-color" content="#ff66aa">
+<link rel="icon" type="image/png" href="assets/textures/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+<script src="vendor/jszip.min.js" defer></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="bg" class="bg"></div>
+  <canvas id="game" class="hidden"></canvas>
+
+  <!-- splash -->
+  <section id="splash" class="screen active">
+    <div class="splash-inner">
+      <img src="assets/textures/welcome_text.png" alt="welcome" class="welcome-text">
+      <p class="splash-hint" id="splash-hint">loading…</p>
+    </div>
+    <noscript><p class="splash-hint">This game needs JavaScript.</p></noscript>
+  </section>
+
+  <!-- main menu -->
+  <section id="menu" class="screen">
+    <div class="toolbar">
+      <div class="tb-left">
+        <button class="tb-btn" data-act="settings" title="Settings (Ctrl+O)">⚙</button>
+        <button class="tb-btn" data-act="home" title="Home">⌂</button>
+      </div>
+      <div class="tb-rulesets" id="menu-rulesets"></div>
+      <div class="tb-right"><span class="now-playing" id="now-playing"></span></div>
+    </div>
+    <div class="menu-center">
+      <div class="logo-wrap" id="logo">
+        <div class="logo-disc"><canvas id="logo-tri"></canvas></div>
+        <img src="assets/textures/logo.png" alt="osu!" class="logo-img" draggable="false">
+      </div>
+      <div class="menu-buttons" id="menu-buttons">
+        <button class="mb mb-play" data-act="play"><span class="mb-icon">▶</span>play</button>
+        <button class="mb mb-import" data-act="import"><span class="mb-icon">⇪</span>import</button>
+        <button class="mb mb-settings" data-act="settings"><span class="mb-icon">⚙</span>settings</button>
+        <button class="mb mb-about" data-act="about"><span class="mb-icon">?</span>about</button>
+      </div>
+    </div>
+    <div class="menu-footer">cooker · rebuilt from osu!lazer for the web</div>
+  </section>
+
+  <!-- song select -->
+  <section id="select" class="screen">
+    <div class="toolbar">
+      <div class="tb-left">
+        <button class="tb-btn" data-act="settings" title="Settings">⚙</button>
+        <button class="tb-btn" data-act="home" title="Home">⌂</button>
+      </div>
+      <div class="tb-rulesets" id="select-rulesets"></div>
+      <div class="tb-right"><input id="search" type="search" placeholder="type to search" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="select-body">
+      <div class="select-left">
+        <div class="wedge" id="wedge"></div>
+        <div class="leaderboard" id="leaderboard"></div>
+      </div>
+      <div class="carousel" id="carousel"></div>
+    </div>
+    <div class="footer">
+      <button class="ft-back" data-act="back">‹ back</button>
+      <button class="ft-btn ft-mods" data-act="mods">mods</button>
+      <button class="ft-btn ft-random" data-act="random">random</button>
+      <button class="ft-btn ft-options" data-act="options">options</button>
+      <span class="ft-modlist" id="modlist"></span>
+      <button class="ft-play" data-act="start">play ▸</button>
+    </div>
+  </section>
+
+  <!-- loading -->
+  <section id="loader" class="screen">
+    <div class="loader-card">
+      <div class="loader-thumb" id="loader-thumb"></div>
+      <div class="loader-meta">
+        <h2 id="loader-title"></h2>
+        <p id="loader-artist"></p>
+        <p id="loader-diff" class="loader-diff"></p>
+        <p id="loader-status" class="loader-status">loading…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- results -->
+  <section id="results" class="screen">
+    <div class="results-inner" id="results-inner"></div>
+  </section>
+
+  <!-- overlays -->
+  <aside id="settings" class="settings-panel" aria-hidden="true"></aside>
+  <div id="modsel" class="modal hidden"></div>
+  <div id="dialog" class="modal hidden"></div>
+  <div id="toasts"></div>
+  <div id="dropzone" class="dropzone hidden"><div>drop .osz beatmaps or .osk skins to import</div></div>
+  <input type="file" id="file-input" accept=".osz,.osk,.zip" multiple hidden>
+</div>
+</body>
+</html>
