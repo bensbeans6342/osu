@@ -2,6 +2,7 @@
 import { processMania, rateOf } from './beatmap.js';
 import { settings, MANIA_DEFAULT_KEYS } from './settings.js';
 import * as skin from './skin.js';
+import * as A from './argon.js';
 import { ui } from './audio.js';
 import {
   fitCanvas, drawTex, drawDigits, HUD_TEXTURES, songTime, HitSounds, loadMusic, loadBackground, drawBackground,
@@ -223,7 +224,7 @@ export class ManiaPlayer {
   }
 
   canSkip() { return !this.paused && this.time() < this.firstTime - 3000; }
-  skip() { if (this.canSkip()) { ui('default-select', 0.4); this.track.play(this.firstTime - 1500); } }
+  skip() { if (this.canSkip()) { ui('UI/default-select', 0.4); this.track.play(this.firstTime - 1500); } }
 
   togglePause() {
     if (this.paused) return;
@@ -274,7 +275,76 @@ export class ManiaPlayer {
     this.raf = requestAnimationFrame(this.loop);
   };
 
+  renderArgon(t, now) {
+    const { w: W, h: H } = fitCanvas(this.canvas);
+    const g = this.g, hs = H / 768;
+    drawBackground(g, this.bg, W, H, Math.max(settings.bgDim, 0.5));
+    const cols = argonColours(this.keys);
+    const colW = Math.min(W * 0.9 / this.keys, 60 * hs * (this.keys <= 4 ? 1.3 : this.keys <= 7 ? 1.05 : 0.9));
+    const stageW = colW * this.keys, stageX = (W - stageW) / 2;
+    this.colW = colW; this.stageX = stageX;
+    const hitY = H - 110 * hs;
+    const scrollTime = 11485 / settings.maniaScrollSpeed * this.rate;
+    g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(stageX, 0, stageW, H);
+    for (let c = 0; c < this.keys; c++) {
+      const x = stageX + c * colW, col = cols[c];
+      const lit = this.pressed[c] ? 1 : Math.max(0, 1 - (now - this.lightT[c]) / 250);
+      if (lit > 0) { const gr = g.createLinearGradient(0, hitY - 300 * hs, 0, hitY); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${col},${0.35 * lit})`); g.fillStyle = gr; g.fillRect(x, hitY - 300 * hs, colW, 300 * hs); }
+      if (c > 0) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x - 0.5, 0, 1, hitY); }
+    }
+    const yOf = time => hitY - (time - t) / scrollTime * hitY;
+    const nh = 16 * hs, pad = 2 * hs, rad = 6 * hs;
+    const note = (x, y, col, a = 1) => {
+      g.globalAlpha = a;
+      const gr = g.createLinearGradient(0, y - nh / 2, 0, y + nh / 2); gr.addColorStop(0, `rgb(${col})`); gr.addColorStop(1, `rgb(${col.split(',').map(v => Math.round(v * 0.6)).join(',')})`);
+      g.fillStyle = gr; g.beginPath(); g.roundRect(x + pad, y - nh / 2, colW - pad * 2, nh, rad); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.roundRect(x + colW * 0.3, y - 1.5 * hs, colW * 0.4, 3 * hs, 2 * hs); g.fill();
+      g.globalAlpha = 1;
+    };
+    for (let c = 0; c < this.keys; c++) {
+      const x = stageX + c * colW, col = cols[c], list = this.cols[c];
+      for (let i = Math.max(0, this.colIdx[c] - 4); i < list.length; i++) {
+        const n = list[i];
+        if (yOf(n.time) < -nh * 2) break;
+        if (n.state === 2) continue;
+        if (n.hold) {
+          let yHead = yOf(n.time); if (n.state === 1) yHead = Math.min(yHead, hitY);
+          const yTail = yOf(n.endTime);
+          if (yTail > H) continue;
+          g.fillStyle = `rgba(${col},${n.state === 1 ? 0.55 : 0.35})`; g.beginPath(); g.roundRect(x + colW * 0.12, yTail, colW * 0.76, Math.max(0, yHead - yTail), rad); g.fill();
+          note(x, yTail, col, 0.8); note(x, yHead, col);
+        } else { const y = yOf(n.time); if (y < H + nh) note(x, y, col); }
+      }
+    }
+    // hit target + key area
+    g.fillStyle = 'rgba(255,255,255,0.9)'; g.shadowColor = 'rgba(255,255,255,0.6)'; g.shadowBlur = 8 * hs;
+    g.fillRect(stageX, hitY - 1.5 * hs, stageW, 3 * hs); g.shadowBlur = 0;
+    for (let c = 0; c < this.keys; c++) {
+      const x = stageX + c * colW, col = cols[c], on = this.pressed[c];
+      g.fillStyle = on ? `rgba(${col},0.9)` : 'rgba(255,255,255,0.08)';
+      g.beginPath(); g.roundRect(x + 4 * hs, hitY + 10 * hs, colW - 8 * hs, 56 * hs, 8 * hs); g.fill();
+      g.strokeStyle = `rgba(${col},0.9)`; g.lineWidth = 2 * hs; g.stroke();
+      g.fillStyle = on ? '#000' : 'rgba(255,255,255,0.6)'; g.font = `700 ${14 * hs}px Torus`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(keyText(this.keyMap[c]), x + colW / 2, hitY + 38 * hs);
+    }
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    if (this.lastJudge && now - this.lastJudge.t < 800) A.drawJudgement(g, W / 2, H * 0.45, hs * 1.4, this.lastJudge.r, now - this.lastJudge.t);
+    if (this.combo > 1) { const pop = Math.max(0, 1 - (now - this.comboPop) / 120); A.drawCounter(g, this.combo, W / 2, H * 0.28, 34 * hs * (1 + 0.1 * pop), { align: 'center' }); }
+    const r = this.result();
+    A.drawHealth(g, 20 * hs, 20 * hs, Math.min(W * 0.32, 520 * hs), 10 * hs, this.health, 0);
+    A.drawCounter(g, String(r.score).padStart(7, '0'), W - 20 * hs, 14 * hs, 40 * hs, { align: 'right', wire: 7 });
+    A.drawCounter(g, (r.accuracy * 100).toFixed(2) + '%', W - 20 * hs, 62 * hs, 20 * hs, { align: 'right' });
+    const prog = Math.max(0, Math.min(1, (t - this.firstTime) / Math.max(1, this.lastTime - this.firstTime)));
+    g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(20 * hs, H - 14 * hs, W - 40 * hs, 3 * hs);
+    g.fillStyle = '#fff'; g.fillRect(20 * hs, H - 14 * hs, (W - 40 * hs) * prog, 3 * hs);
+    if (this.canSkip()) { g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `600 ${20 * hs}px Torus`; g.textAlign = 'center'; g.fillText('press Space to skip', W / 2, H * 0.55); g.textAlign = 'left'; }
+    if (this.mods.AT) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = `600 ${16 * hs}px Torus`; g.textAlign = 'center'; g.fillText('Watching autoplay', W / 2, 26 * hs); g.textAlign = 'left'; }
+    if (this.resumeCountdown) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H); }
+    if (this.failed) { const k = Math.min(1, (now - this.failAt) / 1600); g.fillStyle = `rgba(80,0,0,${k * 0.5})`; g.fillRect(0, 0, W, H); }
+  }
+
   render(t, now) {
+    if (skin.mode() === 'argon') return this.renderArgon(t, now);
     const { w: W, h: H } = fitCanvas(this.canvas);
     const g = this.g, hs = H / 768;
     drawBackground(g, this.bg, W, H, Math.max(settings.bgDim, 0.6));
@@ -385,4 +455,16 @@ function keyText(code) {
   if (code === 'Space') return '␣';
   if (code === 'Semicolon') return ';';
   return code.replace('Digit', '');
+}
+
+const AC = { yellow: '255,197,40', orange: '252,109,1', pink: '213,35,90', purple: '203,60,236', cyan: '72,198,255', green: '100,192,92', special: '169,106,255' };
+function argonColours(keys) {
+  const L = { 1: ['yellow'], 2: ['green', 'cyan'], 3: ['green', 'special', 'cyan'], 4: ['yellow', 'orange', 'pink', 'purple'], 5: ['pink', 'orange', 'yellow', 'green', 'cyan'] }[keys];
+  if (L) return L.map(n => AC[n]);
+  const cyc = ['yellow', 'orange', 'pink', 'purple', 'cyan', 'green'];
+  const half = Math.floor(keys / 2), out = [];
+  for (let i = 0; i < half; i++) out.push(AC[cyc[i % 6]]);
+  const right = out.slice().reverse();
+  if (keys % 2) out.push(AC.special);
+  return out.concat(right);
 }

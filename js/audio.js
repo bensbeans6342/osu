@@ -4,9 +4,12 @@ const Ctx = window.AudioContext || window.webkitAudioContext;
 export const ctx = new Ctx({ latencyHint: 'interactive' });
 
 const master = ctx.createGain();
+export const analyser = ctx.createAnalyser();
+analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0;
 const musicGain = ctx.createGain();
 const fxGain = ctx.createGain();
 musicGain.connect(master); fxGain.connect(master); master.connect(ctx.destination);
+musicGain.connect(analyser);
 
 function applyVolumes() {
   master.gain.value = settings.masterVolume;
@@ -49,10 +52,25 @@ export function playSample(buffer, volume = 1, { pan = 0, rate = 1 } = {}) {
 }
 
 const uiBuffers = {};
-export async function loadUiSamples(names) {
-  await Promise.all(names.map(async n => { try { uiBuffers[n] = await loadBuffer(`assets/ui/${n}.wav`); } catch { /* optional */ } }));
+let sampleIndex = null;
+/** Resolve a lazer sample name like "Menu/button-hover" to a file under res/Samples (wav/mp3/ogg). */
+export function samplePath(name) {
+  if (!sampleIndex) return `res/Samples/${name}.wav`;
+  for (const ext of ['wav', 'mp3', 'ogg']) if (sampleIndex.has(`Samples/${name}.${ext}`)) return `res/Samples/${name}.${ext}`;
+  return null;
 }
-export function ui(name, vol = 0.6) { playSample(uiBuffers[name], vol); }
+export function setResourceIndex(list) { sampleIndex = new Set(list); }
+export async function loadUiSamples(names) {
+  await Promise.all(names.map(async n => { const p = samplePath(n); if (!p) return; try { uiBuffers[n] = await loadBuffer(p); } catch { /* optional */ } }));
+}
+export function uiBuffer(name) { return uiBuffers[name]; }
+/** Play a UI sample by lazer name, e.g. ui('Menu/button-hover'). Loads on first use. */
+export function ui(name, vol = 0.6, rate = 1) {
+  const b = uiBuffers[name];
+  if (b) return playSample(b, vol, { rate });
+  loadUiSamples([name]).then(() => uiBuffers[name] && playSample(uiBuffers[name], vol, { rate }));
+  return null;
+}
 
 /**
  * Music track with an accurate clock. time() returns song position in ms.

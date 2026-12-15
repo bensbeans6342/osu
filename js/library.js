@@ -52,7 +52,7 @@ export async function importFiles(files, { builtin = null, fileName = '' } = {})
       cs: bm.difficulty.CircleSize, ar: bm.difficulty.ApproachRate, od: bm.difficulty.OverallDifficulty, hp: bm.difficulty.HPDrainRate,
       bpm: bm.bpm, length: Math.max(0, bm.lastTime - bm.firstTime), lastTime: bm.lastTime, objectCount: bm.objectCount,
       density: bm.objectCount / Math.max(1, (bm.lastTime - bm.firstTime) / 1000),
-      audio: bm.general.AudioFilename, preview: +bm.general.PreviewTime, bg: bm.background,
+      audio: bm.general.AudioFilename, counts: bm.counts, genre: '', language: '', v: 2, preview: +bm.general.PreviewTime, bg: bm.background,
       title: bm.metadata.Title, titleUnicode: bm.metadata.TitleUnicode, artist: bm.metadata.Artist, artistUnicode: bm.metadata.ArtistUnicode,
       creator: bm.metadata.Creator, source: bm.metadata.Source, tags: bm.metadata.Tags,
     });
@@ -85,10 +85,8 @@ export async function loadFiles(id) { return (await db.get('files', id)) || {}; 
 
 export async function deleteSet(id) { await db.del('sets', id); await db.del('files', id); }
 
-/** Import the maps that ship with the site (maps/index.json), once each. */
-export async function ensureBuiltins(onProgress) {
-  let list = [];
-  try { list = await (await fetch('maps/index.json', { cache: 'no-cache' })).json(); } catch { return; }
+/** Import the maps that ship inside the game resources (res/Tracks/*.osz, untouched), once each. */
+export async function ensureBuiltins(list, onProgress) {
   const sets = await listSets();
   const have = new Set(sets.map(s => s.builtin).filter(Boolean));
   const removed = new Set(JSON.parse(localStorage.getItem('cooker.removedBuiltins') || '[]'));
@@ -96,7 +94,7 @@ export async function ensureBuiltins(onProgress) {
     if (have.has(f) || removed.has(f)) continue;
     onProgress && onProgress(f);
     try {
-      const blob = await (await fetch(`maps/${encodeURIComponent(f)}`)).blob();
+      const blob = await (await fetch(`res/Tracks/${encodeURIComponent(f)}`)).blob();
       await importOsz(blob, { builtin: f, fileName: f });
     } catch (e) { console.warn('Could not import built-in map', f, e); }
   }
@@ -121,3 +119,14 @@ export async function readOsk(blob, fallbackName) {
   }
   return { name, files };
 }
+
+/** Re-read difficulty metadata for sets imported by an older build. */
+export async function upgradeSets() {
+  for (const set of await listSets()) {
+    if (set.diffs.every(d => d.v === 2)) continue;
+    const files = await loadFiles(set.id);
+    if (!Object.keys(files).length) continue;
+    await importFiles(files, { builtin: set.builtin, fileName: set.fileName });
+  }
+}
+export async function saveSetMeta(set) { await db.put('sets', set.id, set); }

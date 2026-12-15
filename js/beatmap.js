@@ -88,6 +88,8 @@ export function parse(text, opts = {}) {
   if (opts.headerOnly) {
     const objs = bm.objects;
     bm.objectCount = objs.length;
+    bm.counts = { circles: 0, sliders: 0, spinners: 0, holds: 0 };
+    for (const l of objs) { const t = +l.split(',')[3]; if (t & 1) bm.counts.circles++; else if (t & 2) bm.counts.sliders++; else if (t & 8) bm.counts.spinners++; else if (t & 128) bm.counts.holds++; }
     const first = objs.length ? +objs[0].split(',')[2] : 0;
     const lastParts = objs.length ? objs[objs.length - 1].split(',') : null;
     let last = lastParts ? +lastParts[2] : 0;

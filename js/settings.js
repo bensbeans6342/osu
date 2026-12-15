@@ -29,6 +29,12 @@ const DEFAULTS = {
   hitLighting: true,
   ruleset: 0,
   skipIntro: false,
+  skin: 'argon',
+  beatmapSkins: true,
+  beatmapColours: true,
+  beatmapHitsounds: true,
+  bgBlur: 0,
+  showHud: true,
 };
 
 let state = load();

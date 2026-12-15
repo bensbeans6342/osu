@@ -2,6 +2,8 @@
 import { processOsu, pathAt, rateOf, applyMods, diffRange } from './beatmap.js';
 import { settings } from './settings.js';
 import * as skin from './skin.js';
+import * as A from './argon.js';
+import { drawHudCommon } from './play-common.js';
 import { ui } from './audio.js';
 import {
   fitCanvas, tinted, drawTex, drawDigits, HUD_TEXTURES, songTime, HitSounds, loadMusic, loadBackground, drawBackground,
@@ -385,7 +387,7 @@ export class OsuPlayer {
   canSkip() { return !this.paused && this.time() < this.firstTime - this.preempt - 2500; }
   skip() {
     if (!this.canSkip()) return;
-    ui('default-select', 0.4);
+    ui('UI/default-select', 0.4);
     this.track.play(this.firstTime - this.preempt - 1200);
   }
   inSkip(e) {
@@ -542,7 +544,7 @@ export class OsuPlayer {
     }
   }
 
-  drawApproach(o, t, x, y) {
+  legacy_drawApproach(o, t, x, y) {
     if (this.hidden && o.index > 0) return;
     if (t > o.time) return;
     const k = Math.max(0, (o.time - t) / this.preempt);
@@ -550,7 +552,7 @@ export class OsuPlayer {
     drawTex(this.g, tinted(skin.tex('approachcircle'), o.colour), x, y, this.cs * (1 + 3 * k), { alpha: a });
   }
 
-  drawCircleObj(o, t) {
+  legacy_drawCircleObj(o, t) {
     let x = this.X(o.x), y = this.Y(o.y);
     if (o.shake && t - o.shake < 200) x += Math.sin((t - o.shake) / 12) * 6 * this.hs;
     if (!o.headDone) {
@@ -566,7 +568,7 @@ export class OsuPlayer {
     }
   }
 
-  sliderBody(o) {
+  legacy_sliderBody(o) {
     let c = this.bodyCache.get(o);
     if (c) return c;
     const S = this.S, r = this.radius * S;
@@ -607,7 +609,7 @@ export class OsuPlayer {
     return c;
   }
 
-  drawSlider(o, t) {
+  legacy_drawSlider(o, t) {
     const g = this.g;
     let alpha = this.objAlpha(o, t);
     if (this.hidden && t > o.time - this.preempt * 0.6) {
@@ -667,7 +669,7 @@ export class OsuPlayer {
     }
   }
 
-  drawSpinner(o, t) {
+  legacy_drawSpinner(o, t) {
     const g = this.g;
     if (t < o.time - this.preempt) return;
     let a = Math.min(1, (t - (o.time - this.preempt)) / 300);
@@ -696,7 +698,7 @@ export class OsuPlayer {
     }
   }
 
-  drawFollowPoints(t, end) {
+  legacy_drawFollowPoints(t, end) {
     const tex = skin.tex('followpoint');
     if (!tex) return;
     const objs = this.objects, g = this.g;
@@ -724,7 +726,7 @@ export class OsuPlayer {
     }
   }
 
-  drawLights(t) {
+  legacy_drawLights(t) {
     const tex = skin.tex('lighting');
     const g = this.g;
     this.lights = this.lights.filter(l => t - l.t < 600 && t >= l.t - 50);
@@ -737,7 +739,7 @@ export class OsuPlayer {
     g.globalCompositeOperation = 'source-over';
   }
 
-  drawPopups(t) {
+  legacy_drawPopups(t) {
     const g = this.g;
     this.popups = this.popups.filter(p => t - p.t < 800 && t >= p.t - 50);
     for (const p of this.popups) {
@@ -752,7 +754,7 @@ export class OsuPlayer {
     }
   }
 
-  drawHud(t, now) {
+  legacy_drawHud(t, now) {
     const g = this.g, hs = this.hs, W = this.W, H = this.H;
     // HP bar
     const bg = skin.tex('scorebar-bg'), col = skin.tex('scorebar-colour');
@@ -807,7 +809,7 @@ export class OsuPlayer {
     }
   }
 
-  drawCursor(now) {
+  legacy_drawCursor(now) {
     const g = this.g, hs = this.hs * settings.cursorSize;
     const x = this.X(this.cursor.x), y = this.Y(this.cursor.y);
     if (settings.showCursorTrail) {
@@ -820,6 +822,138 @@ export class OsuPlayer {
     drawTex(g, skin.tex('cursor'), x, y, hs * pressed);
     drawTex(g, skin.tex('cursormiddle'), x, y, hs);
   }
+  // ---------------- skin dispatch (argon = lazer default, legacy = classic/.osk) ----------------
+  get argon() { return skin.mode() === 'argon'; }
+  get k() { return this.radius / 64 * this.S; }
+  drawCircleObj(o, t) {
+    if (!this.argon) return this.legacy_drawCircleObj(o, t);
+    const g = this.g;
+    let x = this.X(o.x), y = this.Y(o.y);
+    if (o.shake && t - o.shake < 200) x += Math.sin((t - o.shake) / 12) * 6 * this.hs;
+    if (!o.headDone) { A.drawCircle(g, x, y, this.k, o.colour, o.comboNumber, this.objAlpha(o, t)); this.drawApproach(o, t, x, y); }
+    else if (o.result > 0) { const p = (t - o.hitTime) / 800; if (p < 1) A.drawCircle(g, x, y, this.k, o.colour, null, 1, p); }
+    else { const p = (t - o.hitTime) / 120; if (p < 1) A.drawCircle(g, x, y, this.k, o.colour, o.comboNumber, (1 - p) * this.objAlpha(o, t)); }
+  }
+  drawApproach(o, t, x, y) {
+    if (!this.argon) return this.legacy_drawApproach(o, t, x, y);
+    if ((this.hidden && o.index > 0) || t > o.time) return;
+    const k = Math.max(0, (o.time - t) / this.preempt);
+    const a = Math.min(0.9, Math.max(0, (t - (o.time - this.preempt)) / Math.min(this.preempt, this.fadeIn * 2)) * 0.9);
+    A.drawApproach(this.g, x, y, this.k, o.colour, 1 + 3 * k, a);
+  }
+  sliderBody(o) {
+    if (!this.argon) return this.legacy_sliderBody(o);
+    let c = this.bodyCache.get(o);
+    if (c) return c;
+    const S = this.S, r = this.radius * S, pts = o.path.pts;
+    let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+    for (const p of pts) { minx = Math.min(minx, p[0]); miny = Math.min(miny, p[1]); maxx = Math.max(maxx, p[0]); maxy = Math.max(maxy, p[1]); }
+    const pad = r + 4;
+    const x0 = Math.floor(this.X(minx) - pad), y0 = Math.floor(this.Y(miny) - pad);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.min(4096, Math.ceil((maxx - minx) * S + pad * 2) + 2)); canvas.height = Math.max(1, Math.min(4096, Math.ceil((maxy - miny) * S + pad * 2) + 2));
+    const g = canvas.getContext('2d');
+    const trace = () => { g.beginPath(); g.moveTo(this.X(pts[0][0]) - x0, this.Y(pts[0][1]) - y0); for (let i = 1; i < pts.length; i++) g.lineTo(this.X(pts[i][0]) - x0, this.Y(pts[i][1]) - y0); };
+    A.sliderBody(g, trace, this.k, o.colour);
+    c = { canvas, x0, y0 };
+    this.bodyCache.set(o, c);
+    return c;
+  }
+  drawSlider(o, t) {
+    if (!this.argon) return this.legacy_drawSlider(o, t);
+    const g = this.g;
+    let alpha = this.objAlpha(o, t);
+    if (this.hidden && t > o.time - this.preempt * 0.6) alpha = Math.max(0, 1 - (t - (o.time - this.preempt * 0.6)) / (this.preempt * 0.6 + o.duration));
+    if (t > o.endTime) alpha *= Math.max(0, 1 - (t - o.endTime) / 240);
+    if (alpha <= 0 && t > o.time) return;
+    const body = this.sliderBody(o);
+    g.globalAlpha = alpha; g.drawImage(body.canvas, body.x0, body.y0); g.globalAlpha = 1;
+    const el = Math.max(0, t - o.time);
+    const span = Math.min(o.slides - 1, Math.floor(el / o.spanDuration));
+    for (let i = o.nIdx; i < o.nested.length; i++) {
+      const n = o.nested[i];
+      if (n.kind !== 'tick' || n.span !== span) continue;
+      const p = pathAt(o.path, n.dist);
+      A.drawTick(g, this.X(p[0]), this.Y(p[1]), this.k, o.colour, alpha);
+    }
+    const beat = this.at(t).beatLength || 500;
+    const ph = (t % 300) / 300;
+    const pulse = ph < 35 / 300 ? 1 + 0.3 * (ph * 300 / 35) : 1.3 - 0.3 * Math.min(1, (ph * 300 - 35) / 250);
+    for (let e = span + 1; e <= Math.min(o.slides - 1, span + 2); e++) {
+      const atEnd = e % 2 === 1, L = o.path.length;
+      const p = pathAt(o.path, atEnd ? L : 0), q = pathAt(o.path, atEnd ? Math.max(0, L - 6) : Math.min(L, 6));
+      A.drawReverse(g, this.X(p[0]), this.Y(p[1]), this.k, o.colour, Math.atan2(q[1] - p[1], q[0] - p[0]), pulse, alpha);
+    }
+    const hx = this.X(o.x), hy = this.Y(o.y);
+    if (!o.headDone) { A.drawCircle(g, hx, hy, this.k, o.colour, o.comboNumber, alpha); this.drawApproach(o, t, hx, hy); }
+    else if (o.headHit) { const p = (t - o.hitTime) / 800; if (p < 1) A.drawCircle(g, hx, hy, this.k, o.colour, null, 1, p); }
+    if (t >= o.time && t <= o.endTime + 150) {
+      const tt = Math.min(t, o.endTime);
+      const p = this.ballPos(o, tt), q = this.ballPos(o, tt + 8);
+      const x = this.X(p[0]), y = this.Y(p[1]);
+      if (o.tracking || t > o.endTime) {
+        const kk = Math.min(1, (t - o.trackSince) / 300);
+        const sc = t > o.endTime ? 2.4 - 1.4 * Math.min(1, (t - o.endTime) / 150) : 1 + 1.4 * (1 - Math.pow(1 - kk, 5));
+        A.drawFollow(g, x, y, this.k, o.colour, sc, t > o.endTime ? 1 - (t - o.endTime) / 150 : 1);
+      }
+      if (t <= o.endTime) A.drawBall(g, x, y, this.k, o.colour, Math.atan2(q[1] - p[1], q[0] - p[0]));
+    }
+  }
+  drawSpinner(o, t) {
+    if (!this.argon) return this.legacy_drawSpinner(o, t);
+    if (t < o.time - this.preempt) return;
+    let a = Math.min(1, (t - (o.time - this.preempt)) / 300);
+    if (t > o.endTime) a *= Math.max(0, 1 - (t - o.endTime) / 300);
+    if (a <= 0) return;
+    const progress = Math.min(1, o.spins / o.spinsRequired || 0);
+    A.drawSpinner(this.g, this.X(256), this.Y(192), this.S, progress, o.visualRot || 0, a, o.spins, o.bonus);
+  }
+  drawFollowPoints(t, end) {
+    if (!this.argon) return this.legacy_drawFollowPoints(t, end);
+    const objs = this.objects, g = this.g;
+    g.fillStyle = '#fff'; g.font = `900 ${18 * this.k}px FontAwesome`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = Math.max(1, this.drawStart); i < Math.min(objs.length, end + 1); i++) {
+      const a = objs[i - 1], b = objs[i];
+      if (a.comboIndex !== b.comboIndex || a.kind === 'spinner' || b.kind === 'spinner') continue;
+      const p0 = a.endPos, p1 = [b.x, b.y];
+      const dist = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (dist < 80) continue;
+      const rot = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+      for (let d = 48; d < dist - 40; d += 32) {
+        const f = d / dist, pt = a.endTime + (b.time - a.endTime) * f;
+        let al;
+        if (t < pt - this.preempt) continue;
+        else if (t < pt - this.preempt + 400) al = (t - (pt - this.preempt)) / 400;
+        else if (t < pt) al = 1;
+        else al = 1 - (t - pt) / 400;
+        if (al <= 0) continue;
+        g.save(); g.translate(this.X(p0[0] + (p1[0] - p0[0]) * f), this.Y(p0[1] + (p1[1] - p0[1]) * f)); g.rotate(rot);
+        g.globalAlpha = al * 0.8; g.fillText('', 0, 0); g.restore();
+      }
+    }
+    g.globalAlpha = 1; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  drawLights(t) { if (!this.argon) return this.legacy_drawLights(t); this.lights = []; }
+  drawPopups(t) {
+    if (!this.argon) return this.legacy_drawPopups(t);
+    this.popups = this.popups.filter(p => t - p.t < 1000 && t >= p.t - 50);
+    for (const p of this.popups) {
+      if (p.name === 'slidertickmiss') { this.g.globalAlpha = Math.max(0, 1 - (t - p.t) / 1000); this.g.beginPath(); this.g.arc(this.X(p.x), this.Y(p.y), 6 * this.k, 0, Math.PI * 2); this.g.lineWidth = 3 * this.k; this.g.strokeStyle = '#ed1121'; this.g.stroke(); this.g.globalAlpha = 1; continue; }
+      const r = { hit0: 0, hit50: 50, hit100: 100, hit300: 300 }[p.name];
+      if (r === undefined) continue;
+      A.drawJudgement(this.g, this.X(p.x), this.Y(p.y), this.S, r, t - p.t);
+    }
+  }
+  drawHud(t, now) {
+    if (!settings.showHud) return;
+    if (!this.argon) return this.legacy_drawHud(t, now);
+    drawHudCommon(this, t, now);
+  }
+  drawCursor(now) {
+    if (!this.argon) return this.legacy_drawCursor(now);
+    A.drawCursor(this.g, this.X(this.cursor.x), this.Y(this.cursor.y), this.hs * settings.cursorSize, this.isHeld());
+  }
+
 }
 
 function edgeSample(o, i) {

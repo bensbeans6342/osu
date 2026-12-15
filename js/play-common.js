@@ -3,6 +3,7 @@ import { ctx, loadBuffer, playSample, Track, ui } from './audio.js';
 import { settings } from './settings.js';
 import * as skin from './skin.js';
 import { findFile } from './library.js';
+import * as A from './argon.js';
 import { sampleSetName } from './beatmap.js';
 
 export const MOD_MULT = { NF: 0.5, EZ: 0.5, HT: 0.3, HR: 1.06, DT: 1.12, HD: 1.06, AT: 1 };
@@ -103,6 +104,7 @@ export function songTime(track) {
 }
 
 // ---------------- hit sounds ----------------
+const SAMPLE_BASE = () => skin.mode() === 'argon' ? 'res/Samples/Gameplay/Argon/' : 'res/Samples/Gameplay/';
 export class HitSounds {
   constructor(files) { this.files = files; this.buffers = new Map(); }
   async load() {
@@ -112,11 +114,14 @@ export class HitSounds {
     await Promise.all(names.map(async n => {
       try {
         const ub = skin.userSample(n);
-        this.buffers.set(n, ub ? await loadBuffer(ub) : await loadBuffer(`assets/samples/${n}.wav`));
+        this.buffers.set(n, ub ? await loadBuffer(ub) : await loadBuffer(`${SAMPLE_BASE()}${n}.wav`));
       } catch { /* missing */ }
     }));
-    for (const n of ['spinnerspin', 'spinnerbonus', 'failsound', 'combobreak', 'restart']) {
-      try { const ub = skin.userSample(n); this.buffers.set(n, ub ? await loadBuffer(ub) : await loadBuffer(`assets/samples/${n}.wav`)); } catch { /* */ }
+    const extra = skin.mode() === 'argon'
+      ? { spinnerspin: 'Argon/spinnerspin.wav', spinnerbonus: 'Argon/spinnerbonus.wav', failsound: 'Argon/failsound.wav', combobreak: 'Argon/combobreak.wav', restart: 'restart.wav' }
+      : { spinnerspin: 'spinnerspin.wav', spinnerbonus: 'spinnerbonus.wav', failsound: 'failsound.wav', combobreak: 'combobreak.mp3', restart: 'restart.wav' };
+    for (const [n, f] of Object.entries(extra)) {
+      try { const ub = skin.userSample(n); this.buffers.set(n, ub ? await loadBuffer(ub) : await loadBuffer(`res/Samples/Gameplay/${f}`)); } catch { /* */ }
     }
     // beatmap-provided custom samples
     const re = /^(?:.*\/)?((normal|soft|drum)-(hit\w+|slider\w+?)(\d*))\.(wav|ogg|mp3)$/;
@@ -209,33 +214,71 @@ export function overlay(html, cls = '') {
   const el = document.createElement('div');
   el.className = `play-overlay ${cls}`;
   el.innerHTML = html;
-  document.getElementById('app').appendChild(el);
+  document.getElementById('ui').appendChild(el);
   el.querySelectorAll('button').forEach(b => {
-    b.addEventListener('pointerenter', () => ui('default-hover', 0.4));
+    b.addEventListener('pointerenter', () => ui('UI/default-hover', 0.4));
   });
   return el;
 }
 
 export function pauseMenu({ title = 'paused', subtitle = 'you\'re not going anywhere', onContinue, onRetry, onQuit, failed = false }) {
-  const el = overlay(`
-    <div class="pause-box">
-      <h2 class="${failed ? 'failed' : ''}">${title}</h2>
-      <p>${subtitle}</p>
-      ${failed ? '' : '<button data-a="continue" class="pause-btn c1">Continue</button>'}
-      <button data-a="retry" class="pause-btn c2">Retry</button>
-      <button data-a="quit" class="pause-btn c3">Quit</button>
-    </div>`, failed ? 'failed-overlay' : 'paused-overlay');
-  ui('dialog-pop-in', 0.5);
+  const btn = (a, label, col) => `<button class="gm-btn" data-a="${a}" style="--col:${col}"><span class="gm-glow"></span><span class="gm-in"><span>${label}</span></span></button>`;
+  const el = overlay(`<div class="gm-box">
+      <h2>${title}</h2><p>${subtitle}</p>
+      ${failed ? '' : btn('continue', 'Continue', '#88b300')}
+      ${btn('retry', 'Retry', '#ffcc22')}
+      ${btn('quit', 'Quit', '#ed1121')}
+      <div class="gm-retries">${failed ? '' : 'you\'ve retried 0 times'}</div>
+    </div>`, failed ? 'gm failed' : 'gm');
+  ui(failed ? 'UI/overlay-big-pop-in' : 'UI/overlay-pop-in', 0.5);
+  el.querySelectorAll('.gm-btn').forEach((b, i) => { b.style.animationDelay = `${i * 50}ms`; });
   el.addEventListener('click', e => {
     const a = e.target.closest('button')?.dataset.a;
     if (!a) return;
-    ui('default-select', 0.5);
+    ui('UI/default-select', 0.5);
     el.remove();
     if (a === 'continue') onContinue();
     if (a === 'retry') onRetry();
     if (a === 'quit') onQuit();
   });
+  const onKey = ev => {
+    if (!el.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+    if (ev.code === 'Escape' && !failed) { ev.stopPropagation(); ev.preventDefault(); el.querySelector('[data-a="continue"]').click(); }
+    if (ev.code === 'Backquote') { ev.stopPropagation(); ev.preventDefault(); el.querySelector('[data-a="retry"]').click(); }
+  };
+  window.addEventListener('keydown', onKey, true);
   return el;
+}
+
+/** Argon HUD shared by the osu! player: health top-left, score/accuracy top-right, combo bottom-left, song progress bottom. */
+export function drawHudCommon(p, t, now) {
+  const g = p.g, W = p.W, H = p.H, hs = p.hs;
+  A.drawHealth(g, 20 * hs, 20 * hs, Math.min(W * 0.32, 520 * hs), 10 * hs, p.health, 0);
+  const r = p.result();
+  const right = W - 20 * hs;
+  A.drawCounter(g, String(r.score).padStart(7, '0'), right, 14 * hs, 40 * hs, { align: 'right', wire: 7 });
+  A.drawCounter(g, (r.accuracy * 100).toFixed(2) + '%', right, 62 * hs, 20 * hs, { align: 'right' });
+  const pop = Math.max(0, 1 - (now - p.comboPop) / 150);
+  if (p.combo > 0) A.drawCounter(g, `${p.combo}x`, 20 * hs, H - 90 * hs - 6 * pop * hs, 46 * hs * (1 + 0.1 * pop), { wire: 0 });
+  // ArgonSongProgress: thin line with elapsed portion
+  const prog = Math.max(0, Math.min(1, (t - p.firstTime) / Math.max(1, p.lastTime - p.firstTime)));
+  g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(20 * hs, H - 26 * hs, W - 40 * hs, 3 * hs);
+  g.fillStyle = '#fff'; g.fillRect(20 * hs, H - 26 * hs, (W - 40 * hs) * prog, 3 * hs);
+  g.font = `600 ${12 * hs}px Torus`; g.fillStyle = 'rgba(255,255,255,0.8)';
+  const el = Math.max(0, t - p.firstTime), rem = Math.max(0, p.lastTime - t);
+  const f = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  g.fillText(f(el), 20 * hs, H - 34 * hs); g.textAlign = 'right'; g.fillText(`-${f(rem)}`, W - 20 * hs, H - 34 * hs); g.textAlign = 'left';
+  if (p.canSkip && p.canSkip()) {
+    const sw = 210 * hs, sh = 60 * hs, sx = W - sw - 20 * hs, sy = H - sh - 60 * hs;
+    p.skipRect = [sx, sy, sw, sh];
+    g.save(); g.translate(sx + sw / 2, sy + sh / 2); g.transform(1, 0, -0.2, 1, 0, 0);
+    g.fillStyle = 'rgba(102,68,204,0.9)'; g.beginPath(); g.roundRect(-sw / 2, -sh / 2, sw, sh, 10 * hs); g.fill(); g.restore();
+    g.fillStyle = '#fff'; g.font = `600 ${22 * hs}px Torus`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Skip', sx + sw / 2 - 12 * hs, sy + sh / 2); g.font = `900 ${18 * hs}px FontAwesome`; g.fillText('\uf050', sx + sw / 2 + 36 * hs, sy + sh / 2);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  } else p.skipRect = null;
+  if (p.mods.AT) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = `600 ${16 * hs}px Torus`; g.textAlign = 'center'; g.fillText('Watching autoplay', W / 2, 26 * hs); g.textAlign = 'left'; }
+  if (settings.showFps) { g.fillStyle = '#9f9'; g.font = `${Math.round(14 * hs)}px Torus`; g.textAlign = 'right'; g.fillText(`${p.fps} fps`, W - 8 * hs, H - 44 * hs); g.textAlign = 'left'; }
 }
 
 export function formatScore(n) { return String(Math.round(n)).padStart(8, '0'); }
